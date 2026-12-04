@@ -58,10 +58,16 @@ struct ContentView: View {
                            libraryViewModel: libraryViewModel)
                     .navigationTitle(String())
             case .artists:
-                ArtistsView(musicPlayerViewModel: musicPlayerViewModel, artistsViewModel: artistsViewModel)
+                ArtistsView(musicPlayerViewModel: musicPlayerViewModel,
+                            artistsViewModel: artistsViewModel,
+                            musicsViewModel: musicsViewModel,
+                            libraryViewModel: libraryViewModel)
                     .navigationTitle(String())
             case .albuns:
-                AlbunsView(musicPlayerViewModel: musicPlayerViewModel, albunsViewModel: albunsViewModel)
+                AlbunsView(musicPlayerViewModel: musicPlayerViewModel,
+                           albunsViewModel: albunsViewModel,
+                           musicsViewModel: musicsViewModel,
+                           libraryViewModel: libraryViewModel)
                     .navigationTitle(String())
             case .tags:
                 TagEditorView(tagEditorViewModel: tagEditorViewModel)

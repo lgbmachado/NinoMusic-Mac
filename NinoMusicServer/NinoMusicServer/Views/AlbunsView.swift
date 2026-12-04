@@ -10,6 +10,41 @@ import SwiftUI
 struct AlbunsView: View {
     @ObservedObject var musicPlayerViewModel: MusicPlayerViewModel
     @ObservedObject var albunsViewModel: AlbunsViewModel
+    @ObservedObject var musicsViewModel: MusicsViewModel
+    @ObservedObject var libraryViewModel: LibraryViewModel
+    @State private var searchTerm = ""
+
+    private var displayedAlbums: [Album] {
+        guard !searchTerm.isEmpty else { return albunsViewModel.albuns }
+        return albunsViewModel.albuns.filter { album in
+            album.album.localizedCaseInsensitiveContains(searchTerm) ||
+                album.artist.localizedCaseInsensitiveContains(searchTerm) ||
+                album.musics.contains { $0.musicTitle.localizedCaseInsensitiveContains(searchTerm) }
+        }
+    }
+
+    private var availableAlbumLetters: [String] {
+        var letters: [String] = []
+        for album in displayedAlbums {
+            guard let firstCharacter = album.album.first else { continue }
+            let letter = String(firstCharacter).uppercased()
+            if letters.last != letter { letters.append(letter) }
+        }
+        return letters
+    }
+
+    private func selectAlbum(_ album: Album) {
+        albunsViewModel.idAlbumSelected = album.id
+        albunsViewModel.albumSelected = album
+        albunsViewModel.filePathCover = album.musics.first?.filePath ?? ""
+    }
+
+    private func navigateAlbum(by offset: Int) {
+        guard let currentIndex = displayedAlbums.firstIndex(where: { $0.id == albunsViewModel.albumSelected.id }) else { return }
+        let nextIndex = currentIndex + offset
+        guard displayedAlbums.indices.contains(nextIndex) else { return }
+        selectAlbum(displayedAlbums[nextIndex])
+    }
 
     var body: some View {
         VStack {
@@ -31,7 +66,7 @@ struct AlbunsView: View {
                 .font(.caption2)
             HStack {
                 Button(String(), systemImage: "backward", action: {
-                    albunsViewModel.goToPreviusAlbum()
+                    navigateAlbum(by: -1)
                 })
                 .keyboardShortcut(.leftArrow, modifiers: [])
                 .help("Álbum anterior (←)")
@@ -39,7 +74,7 @@ struct AlbunsView: View {
                 .frame(width: 300, height: 50, alignment: .center)
                 
                 Button(String(), systemImage: "forward", action: {
-                    albunsViewModel.goToNextAlbum()
+                    navigateAlbum(by: 1)
                 })
                 .keyboardShortcut(.rightArrow, modifiers: [])
                 .help("Próximo álbum (→)")
@@ -48,9 +83,12 @@ struct AlbunsView: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
-                    ForEach(albunsViewModel.availableAlbumLetters, id: \.self) { letter in
+                    ForEach(availableAlbumLetters, id: \.self) { letter in
                         Button(letter, action: {
-                            albunsViewModel.goToAlbumStartingWith(letter: letter)
+                            guard let album = displayedAlbums.first(where: {
+                                String($0.album.first ?? Character(" ")).uppercased() == letter
+                            }) else { return }
+                            selectAlbum(album)
                         })
                         .help("Ir para álbuns iniciados com \(letter)")
                     }
@@ -112,10 +150,24 @@ struct AlbunsView: View {
             ToolbarItem(placement: .navigation) {
                 MusicPlayerView(musicsPlayerViewModel: musicPlayerViewModel, selection: $albunsViewModel.idMusicSelected)
             }
+            ToolbarItem(placement: .primaryAction) {
+                PlaylistToolbarActions(musicsViewModel: musicsViewModel,
+                                       libraryViewModel: libraryViewModel)
+            }
+        }
+        .searchable(text: $searchTerm)
+        .onChange(of: searchTerm) { _, _ in
+            guard !displayedAlbums.contains(where: { $0.id == albunsViewModel.albumSelected.id }),
+                  let firstAlbum = displayedAlbums.first else { return }
+            selectAlbum(firstAlbum)
         }
     }
 }
 
 #Preview {
-    AlbunsView(musicPlayerViewModel: MusicPlayerViewModel(), albunsViewModel: AlbunsViewModel(musicPlayerViewModel: MusicPlayerViewModel()))
+    let musicPlayerViewModel = MusicPlayerViewModel()
+    AlbunsView(musicPlayerViewModel: musicPlayerViewModel,
+               albunsViewModel: AlbunsViewModel(musicPlayerViewModel: musicPlayerViewModel),
+               musicsViewModel: MusicsViewModel(musicPlayerViewModel: musicPlayerViewModel),
+               libraryViewModel: LibraryViewModel())
 }

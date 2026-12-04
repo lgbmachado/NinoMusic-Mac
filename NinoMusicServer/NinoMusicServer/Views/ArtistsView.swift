@@ -11,13 +11,43 @@ import SwiftUI
 struct ArtistsView: View {
     @ObservedObject var musicPlayerViewModel: MusicPlayerViewModel
     @ObservedObject var artistsViewModel: ArtistsViewModel
+    @ObservedObject var musicsViewModel: MusicsViewModel
+    @ObservedObject var libraryViewModel: LibraryViewModel
     
     @State var selection: UUID? = nil
     @State private var expandedArtists: Set<UUID> = []
+    @State private var searchTerm = ""
+
+    private var displayedArtistGroups: [(letter: String, nodes: [Node])] {
+        guard !searchTerm.isEmpty else { return artistsViewModel.getGroupedNodes() }
+        let matchingNodes = artistsViewModel.getNodes().compactMap { artistNode -> Node? in
+            let matchingAlbums = (artistNode.children ?? []).compactMap { albumNode -> Node? in
+                guard let album = albumNode.album else { return nil }
+                let matches = artistNode.name.localizedCaseInsensitiveContains(searchTerm) ||
+                    album.album.localizedCaseInsensitiveContains(searchTerm) ||
+                    album.musics.contains { $0.musicTitle.localizedCaseInsensitiveContains(searchTerm) }
+                return matches ? albumNode : nil
+            }
+            guard !matchingAlbums.isEmpty else { return nil }
+            var filteredArtist = artistNode
+            filteredArtist.children = matchingAlbums
+            return filteredArtist
+        }
+        var groups: [(letter: String, nodes: [Node])] = []
+        for node in matchingNodes {
+            let letter = String(node.name.first ?? " ").uppercased()
+            if let lastIndex = groups.indices.last, groups[lastIndex].letter == letter {
+                groups[lastIndex].nodes.append(node)
+            } else {
+                groups.append((letter: letter, nodes: [node]))
+            }
+        }
+        return groups
+    }
         
     var body: some View {
         List {
-            ForEach(artistsViewModel.getGroupedNodes(), id: \.letter) { group in
+            ForEach(displayedArtistGroups, id: \.letter) { group in
                 Section(header: Text(group.letter)
                     .font(.largeTitle)) {
                     ForEach(group.nodes) { node in
@@ -62,7 +92,12 @@ struct ArtistsView: View {
             ToolbarItem(placement: .navigation) {
                 MusicPlayerView(musicsPlayerViewModel: musicPlayerViewModel, selection: $selection)
             }
+            ToolbarItem(placement: .primaryAction) {
+                PlaylistToolbarActions(musicsViewModel: musicsViewModel,
+                                       libraryViewModel: libraryViewModel)
+            }
         }
+        .searchable(text: $searchTerm)
     }
 }
 

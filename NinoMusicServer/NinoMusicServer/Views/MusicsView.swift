@@ -15,27 +15,6 @@ struct MusicsView: View {
     @ObservedObject var libraryViewModel: LibraryViewModel
     @State private var sortOrder = [KeyPathComparator(\Music.seq)]
     @State private var searchTerm: String = ""
-    @State private var showExportResult = false
-    @State private var exportSucceeded = false
-    @State private var showImportResult = false
-    @State private var importResultMessage = ""
-
-    private var showResultAlert: Binding<Bool> {
-        Binding(
-            get: { showExportResult || showImportResult },
-            set: { isPresented in
-                if !isPresented {
-                    showExportResult = false
-                    showImportResult = false
-                }
-            }
-        )
-    }
-
-    private var resultAlertTitle: LocalizedStringKey {
-        if showImportResult { return "Importação da playlist" }
-        return LocalizedStringKey(exportSucceeded ? "text_export_favorites_success" : "text_export_favorites_error")
-    }
     
     private var displayedMusics: [Music] {
         musicsViewModel.filteredMusics(searchTerm: searchTerm)
@@ -124,31 +103,64 @@ struct MusicsView: View {
                                     selection: $musicsViewModel.idMusicSelected)
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    HStack {
-                        Button("Importar playlist M3U", systemImage: "music.note.list") {
-                            Task { await importFavorites() }
-                        }
-                        .help("Importar músicas da playlist como favoritas")
-
-                        Button(LocalizedStringKey("text_export_favorites"), systemImage: "star.square.on.square") {
-                            exportFavorites()
-                        }
-                        .help(LocalizedStringKey("text_export_favorites"))
-                        .disabled(!musicsViewModel.hasFavorites)
-                    }
-                }
-            }
-            .alert(resultAlertTitle, isPresented: showResultAlert) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                if showImportResult {
-                    Text(importResultMessage)
+                    PlaylistToolbarActions(musicsViewModel: musicsViewModel,
+                                           libraryViewModel: libraryViewModel)
                 }
             }
             .searchable(text: $searchTerm)
         }
     }
-    
+
+}
+
+struct PlaylistToolbarActions: View {
+    @ObservedObject var musicsViewModel: MusicsViewModel
+    @ObservedObject var libraryViewModel: LibraryViewModel
+
+    @State private var showExportResult = false
+    @State private var exportSucceeded = false
+    @State private var showImportResult = false
+    @State private var importResultMessage = ""
+
+    private var showResultAlert: Binding<Bool> {
+        Binding(
+            get: { showExportResult || showImportResult },
+            set: { isPresented in
+                if !isPresented {
+                    showExportResult = false
+                    showImportResult = false
+                }
+            }
+        )
+    }
+
+    private var resultAlertTitle: LocalizedStringKey {
+        if showImportResult { return "Importação da playlist" }
+        return LocalizedStringKey(exportSucceeded ? "text_export_favorites_success" : "text_export_favorites_error")
+    }
+
+    var body: some View {
+        HStack {
+            Button("Importar playlist M3U", systemImage: "music.note.list") {
+                Task { await importFavorites() }
+            }
+            .help("Importar músicas da playlist como favoritas")
+
+            Button(LocalizedStringKey("text_export_favorites"), systemImage: "star.square.on.square") {
+                exportFavorites()
+            }
+            .help(LocalizedStringKey("text_export_favorites"))
+            .disabled(!musicsViewModel.hasFavorites)
+        }
+        .alert(resultAlertTitle, isPresented: showResultAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            if showImportResult {
+                Text(importResultMessage)
+            }
+        }
+    }
+
     private func exportFavorites() {
         let dialog = NSSavePanel()
         dialog.allowedContentTypes = [.m3uPlaylist]

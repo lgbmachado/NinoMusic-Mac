@@ -18,34 +18,19 @@ struct MusicPlayerView: View {
     var body: some View {
         HStack(alignment: .center, spacing: 5) {
             Button(String(), systemImage: "backward.circle", action: {
-                NotificationCenter.default.post(name: Notification.Name("previousTapped"),
-                                                object: nil,
-                                                userInfo: ["origin" : musicsPlayerViewModel.originCurrentMusic as Any])
-                if self.musicsPlayerViewModel.isPlaying {
-                    self.musicsPlayerViewModel.play()
-                }
+                musicsPlayerViewModel.playPrevious()
             })
             .font(.system(size: 30))
             .buttonStyle(.borderless)
             .offset(y: 5)
             Button(String(), systemImage: "playpause.circle", action: {
-                if self.musicsPlayerViewModel.isPlaying {
-                    self.musicsPlayerViewModel.pause()
-                }else {
-                    self.musicsPlayerViewModel.play()
-                }
-                
+                musicsPlayerViewModel.togglePlayback()
             })
             .font(.system(size: 30))
             .buttonStyle(.borderless)
             .offset(y: 5)
             Button(String(), systemImage: "forward.circle", action: {
-                NotificationCenter.default.post(name: Notification.Name("nextTapped"),
-                                                object: nil,
-                                                userInfo: ["origin" : musicsPlayerViewModel.originCurrentMusic as Any])
-                if self.musicsPlayerViewModel.isPlaying {
-                    self.musicsPlayerViewModel.play()
-                }
+                musicsPlayerViewModel.playNext()
             })
             .font(.system(size: 30))
             .buttonStyle(.borderless)
@@ -60,14 +45,15 @@ struct MusicPlayerView: View {
             .buttonStyle(.borderless)
             .offset(y: 5)
             VStack {
-                Slider(value: $musicsPlayerViewModel.position, in: 0...musicsPlayerViewModel.duration, onEditingChanged: { editing in
+                Slider(value: $musicsPlayerViewModel.position, in: 0...max(musicsPlayerViewModel.duration, 1), onEditingChanged: { editing in
                     isMovingSlider = editing
                     if !isMovingSlider {
                         self.musicsPlayerViewModel.setMusicPosition(newPosition: musicsPlayerViewModel.position)
                     }
                 })
                 .frame(width: 200, height: 20)
-                Text(verbatim: musicsPlayerViewModel.isPlaying ? "\(musicsPlayerViewModel.timePosition) / \(musicsPlayerViewModel.timeDuration)" : "00:00 / 00:00")
+                .disabled(musicsPlayerViewModel.currentMusic == nil || musicsPlayerViewModel.duration <= 0)
+                Text(verbatim: musicsPlayerViewModel.currentMusic == nil ? "00:00 / 00:00" : "\(musicsPlayerViewModel.timePosition) / \(musicsPlayerViewModel.timeDuration)")
                     .font(.caption2)
             }
             .offset(y: 5)

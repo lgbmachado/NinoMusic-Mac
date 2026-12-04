@@ -34,6 +34,16 @@ struct MusicsView: View {
             .buttonStyle(.plain)
         }
         .width(50)
+        TableColumn("Reproduzir") { (music: Music) in
+            Button(String(), systemImage: "play.fill") {
+                musicPlayerViewModel.startPlayback(music: music,
+                                                   queue: displayedMusics.sorted(using: sortOrder),
+                                                   origin: .musics)
+            }
+            .buttonStyle(.borderless)
+            .help("Reproduzir música")
+        }
+        .width(50)
         TableColumn(LocalizedStringKey("text_title"), value: \Music.musicTitle)
         TableColumn(LocalizedStringKey("text_artists"), value: \Music.artist)
         TableColumn(LocalizedStringKey("text_album"), value: \Music.album)
@@ -83,6 +93,12 @@ struct MusicsView: View {
                     infoColumns
                     executionColumns
                 }
+                .onTapGesture(count: 2) {
+                    guard let selected = displayedMusics.first(where: { $0.id == musicsViewModel.idMusicSelected }) else { return }
+                    musicPlayerViewModel.startPlayback(music: selected,
+                                                       queue: displayedMusics.sorted(using: sortOrder),
+                                                       origin: .musics)
+                }
 
                 AlphabetIndexView(letters: musicsViewModel.availableLetters(in: displayedMusics)) { letter in
                     if let id = musicsViewModel.firstMusicId(forLetter: letter, in: displayedMusics) {
@@ -93,8 +109,11 @@ struct MusicsView: View {
             .padding()
             .onChange(of: musicsViewModel.idMusicSelected) { oldSelected, newSelected in
                 self.musicsViewModel.setIdSelection(selection: newSelected ?? UUID())
-                self.musicPlayerViewModel.setMusicSelected(music: musicsViewModel.musicSelected)
-                self.musicPlayerViewModel.originCurrentMusic = .musics
+                if let music = displayedMusics.first(where: { $0.id == newSelected }) {
+                    musicPlayerViewModel.setPendingSelection(music: music,
+                                                             queue: displayedMusics.sorted(using: sortOrder),
+                                                             origin: .musics)
+                }
                 proxy.scrollTo(musicsViewModel.idMusicSelected , anchor: .center)
             }
             .toolbar {
@@ -108,6 +127,24 @@ struct MusicsView: View {
                 }
             }
             .searchable(text: $searchTerm)
+            .onAppear {
+                if musicPlayerViewModel.originCurrentMusic == .musics,
+                   let activeID = musicPlayerViewModel.currentMusic?.idServer,
+                   let active = displayedMusics.first(where: { $0.idServer == activeID }) {
+                    musicsViewModel.idMusicSelected = active.id
+                } else if musicPlayerViewModel.currentMusic == nil,
+                          let candidate = displayedMusics.first(where: { $0.id == musicsViewModel.idMusicSelected }) ?? displayedMusics.first {
+                    musicPlayerViewModel.setPendingSelection(music: candidate,
+                                                             queue: displayedMusics.sorted(using: sortOrder),
+                                                             origin: .musics)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("playerActiveTrackChanged"))) { notification in
+                guard notification.userInfo?["origin"] as? MusicContentViewType == .musics,
+                      let idServer = notification.userInfo?["idServer"] as? Int,
+                      let music = displayedMusics.first(where: { $0.idServer == idServer }) else { return }
+                musicsViewModel.idMusicSelected = music.id
+            }
         }
     }
 

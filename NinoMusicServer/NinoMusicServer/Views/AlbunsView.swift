@@ -108,6 +108,17 @@ struct AlbunsView: View {
                     .buttonStyle(.plain)
                 }
                 .width(50)
+                TableColumn("Reproduzir") { music in
+                    let album = albunsViewModel.albumSelected
+                    Button(String(), systemImage: "play.fill") {
+                        musicPlayerViewModel.startPlayback(music: music.asMusic(album: album),
+                                                           queue: album.musics.map { $0.asMusic(album: album) },
+                                                           origin: .albuns)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Reproduzir música")
+                }
+                .width(50)
                 TableColumn(LocalizedStringKey("text_track")) { music in
                     Text("\(music.track)")
                 }
@@ -138,11 +149,21 @@ struct AlbunsView: View {
                 .alignment(.trailing)
             }
             .padding()
+            .onTapGesture(count: 2) {
+                let album = albunsViewModel.albumSelected
+                guard let selected = album.musics.first(where: { $0.id == albunsViewModel.idMusicSelected }) else { return }
+                musicPlayerViewModel.startPlayback(music: selected.asMusic(album: album),
+                                                   queue: album.musics.map { $0.asMusic(album: album) },
+                                                   origin: .albuns)
+            }
             .onChange(of: albunsViewModel.idMusicSelected) { oldSelected, newSelected in
                 albunsViewModel.setIdSelection(selection: (newSelected ?? UUID()))
-                let music = albunsViewModel.musicSelected
-                musicPlayerViewModel.setMusicSelected(music: music)
-                musicPlayerViewModel.originCurrentMusic = .albuns
+                let album = albunsViewModel.albumSelected
+                if let selected = album.musics.first(where: { $0.id == newSelected }) {
+                    musicPlayerViewModel.setPendingSelection(music: selected.asMusic(album: album),
+                                                             queue: album.musics.map { $0.asMusic(album: album) },
+                                                             origin: .albuns)
+                }
             }
         }
         .padding()
@@ -161,6 +182,51 @@ struct AlbunsView: View {
                   let firstAlbum = displayedAlbums.first else { return }
             selectAlbum(firstAlbum)
         }
+        .onAppear {
+            if musicPlayerViewModel.originCurrentMusic == .albuns,
+               let activeID = musicPlayerViewModel.currentMusic?.idServer,
+               let album = albunsViewModel.albuns.first(where: { $0.musics.contains(where: { $0.idServer == activeID }) }),
+               let active = album.musics.first(where: { $0.idServer == activeID }) {
+                selectAlbum(album)
+                albunsViewModel.idMusicSelected = active.id
+            } else if musicPlayerViewModel.currentMusic == nil {
+                let album = albunsViewModel.albumSelected
+                if let candidate = album.musics.first(where: { $0.id == albunsViewModel.idMusicSelected }) ?? album.musics.first {
+                    musicPlayerViewModel.setPendingSelection(music: candidate.asMusic(album: album),
+                                                             queue: album.musics.map { $0.asMusic(album: album) },
+                                                             origin: .albuns)
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("playerActiveTrackChanged"))) { notification in
+            guard notification.userInfo?["origin"] as? MusicContentViewType == .albuns,
+                  let idServer = notification.userInfo?["idServer"] as? Int,
+                  let album = albunsViewModel.albuns.first(where: { $0.musics.contains(where: { $0.idServer == idServer }) }),
+                  let active = album.musics.first(where: { $0.idServer == idServer }) else { return }
+            selectAlbum(album)
+            albunsViewModel.idMusicSelected = active.id
+        }
+    }
+}
+
+private extension AlbumMusic {
+    func asMusic(album: Album) -> Music {
+        Music(id: id,
+              seq: seq,
+              idServer: idServer,
+              artist: album.artist,
+              album: album.album,
+              year: album.year,
+              track: track,
+              musicTitle: musicTitle,
+              genre: album.genre,
+              duration: duration,
+              filePath: filePath,
+              hasLyric: hasLyric,
+              isFavorite: isFavorite,
+              lastUpdate: lastUpdate,
+              lastExecution: lastExecution,
+              countExecution: countExecution)
     }
 }
 

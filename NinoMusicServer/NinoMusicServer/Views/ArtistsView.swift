@@ -44,6 +44,25 @@ struct ArtistsView: View {
         }
         return groups
     }
+
+    private var displayedArtistQueue: [Music] {
+        var queue: [Music] = []
+        for group in displayedArtistGroups {
+            for artistNode in group.nodes {
+                let artist = artistsViewModel.artists.first(where: { $0.artist == artistNode.name })
+                for albumNode in artistNode.children ?? [] {
+                    guard let album = albumNode.album else { continue }
+                    queue.append(contentsOf: album.musics.map {
+                        $0.asMusic(artist: artistNode.name,
+                                   album: album.album,
+                                   year: album.year,
+                                   genre: artist?.genre ?? "")
+                    })
+                }
+            }
+        }
+        return queue
+    }
         
     var body: some View {
         List {
@@ -69,9 +88,13 @@ struct ArtistsView: View {
                         .buttonStyle(.plain)
 
                         if expandedArtists.contains(node.id) {
+                            let artist = artistsViewModel.artists.first(where: { $0.artist == node.name })
                             ForEach(node.children ?? []) { albumNode in
                                 ArtistAlbumView(artistsViewModel: self.artistsViewModel,
                                                 musicPlayerViewModel: self.musicPlayerViewModel,
+                                                artistName: node.name,
+                                                artistGenre: artist?.genre ?? "",
+                                                artistQueue: displayedArtistQueue,
                                                 node: albumNode)
                             }
                         }
@@ -80,14 +103,6 @@ struct ArtistsView: View {
             }
         }
         .padding()
-        .onChange(of: artistsViewModel.idMusicSelected) { _, newSelected in
-            guard let newSelected else {
-                return
-            }
-            artistsViewModel.setIdSelection(selection: newSelected)
-            musicPlayerViewModel.setMusicSelected(music: artistsViewModel.musicSelected)
-            musicPlayerViewModel.originCurrentMusic = .artists
-        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 MusicPlayerView(musicsPlayerViewModel: musicPlayerViewModel, selection: $selection)
@@ -98,6 +113,34 @@ struct ArtistsView: View {
             }
         }
         .searchable(text: $searchTerm)
+        .onAppear {
+            if musicPlayerViewModel.originCurrentMusic == .artists,
+               let activeID = musicPlayerViewModel.currentMusic?.idServer {
+                selectActiveTrack(idServer: activeID)
+            } else if musicPlayerViewModel.currentMusic == nil,
+                      let candidate = displayedArtistQueue.first(where: { $0.id == artistsViewModel.idMusicSelected }) ?? displayedArtistQueue.first {
+                musicPlayerViewModel.setPendingSelection(music: candidate,
+                                                         queue: displayedArtistQueue,
+                                                         origin: .artists)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("playerActiveTrackChanged"))) { notification in
+            guard notification.userInfo?["origin"] as? MusicContentViewType == .artists,
+                  let idServer = notification.userInfo?["idServer"] as? Int else { return }
+            selectActiveTrack(idServer: idServer)
+        }
+    }
+
+    private func selectActiveTrack(idServer: Int) {
+        for artist in artistsViewModel.artists {
+            for album in artist.albuns {
+                guard let item = album.musics.first(where: { $0.idServer == idServer }) else { continue }
+                expandedArtists.insert(artist.id)
+                artistsViewModel.setIdSelection(selection: item.id)
+                artistsViewModel.idMusicSelected = item.id
+                return
+            }
+        }
     }
 }
 
@@ -105,6 +148,9 @@ struct ArtistsView: View {
 struct ArtistAlbumView: View {
     @ObservedObject var artistsViewModel: ArtistsViewModel
     @ObservedObject var musicPlayerViewModel: MusicPlayerViewModel
+    let artistName: String
+    let artistGenre: String
+    let artistQueue: [Music]
 
     var node: Node
     @State private var coverImage: NSImage?
@@ -128,6 +174,10 @@ struct ArtistAlbumView: View {
             
             ArtistAlbumMusicView(artistsViewModel: self.artistsViewModel,
                                  musicPlayerViewModel: self.musicPlayerViewModel,
+                                 artistName: artistName,
+                                 artistGenre: artistGenre,
+                                 album: node.album ?? .emptyAlbum,
+                                 queue: artistQueue,
                                  musics: node.album?.musics ?? [ArtistMusic]())
         }
         .task(id: node.album?.musics.first?.filePath) {
@@ -151,7 +201,15 @@ struct ArtistAlbumView: View {
 struct ArtistAlbumMusicView: View {
     @ObservedObject var artistsViewModel: ArtistsViewModel
     @ObservedObject var musicPlayerViewModel: MusicPlayerViewModel
+    let artistName: String
+    let artistGenre: String
+    let album: ArtistAlbum
+    let queue: [Music]
     var musics: [ArtistMusic]
+
+    private func model(for item: ArtistMusic) -> Music {
+        item.asMusic(artist: artistName, album: album.album, year: album.year, genre: artistGenre)
+    }
     
     var body: some View {
             Table(musics, selection: $artistsViewModel.idMusicSelected) {
@@ -165,6 +223,16 @@ struct ArtistAlbumMusicView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                }
+                .width(50)
+                TableColumn("Reproduzir") { music in
+                    Button(String(), systemImage: "play.fill") {
+                        musicPlayerViewModel.startPlayback(music: model(for: music),
+                                                           queue: queue,
+                                                           origin: .artists)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Reproduzir música")
                 }
                 .width(50)
                 TableColumn(LocalizedStringKey("text_track")) { music in
@@ -200,6 +268,40 @@ struct ArtistAlbumMusicView: View {
                 .width(65)
                 .alignment(.trailing)
             }
+            .onChange(of: artistsViewModel.idMusicSelected) { _, selectedID in
+                guard let selectedID, let selectedMusic = musics.first(where: { $0.id == selectedID }) else { return }
+                musicPlayerViewModel.setPendingSelection(music: model(for: selectedMusic),
+                                                         queue: queue,
+                                                         origin: .artists)
+            }
+            .onTapGesture(count: 2) {
+                guard let selectedID = artistsViewModel.idMusicSelected,
+                      let selectedMusic = musics.first(where: { $0.id == selectedID }) else { return }
+                musicPlayerViewModel.startPlayback(music: model(for: selectedMusic),
+                                                   queue: queue,
+                                                   origin: .artists)
+            }
             .frame(height: min(420, max(180, CGFloat(musics.count) * 28 + 36)))
+    }
+}
+
+private extension ArtistMusic {
+    func asMusic(artist: String, album: String, year: Int, genre: String) -> Music {
+        Music(id: id,
+              seq: seq,
+              idServer: idServer,
+              artist: artist,
+              album: album,
+              year: year,
+              track: track,
+              musicTitle: musicTitle,
+              genre: genre,
+              duration: duration,
+              filePath: filePath,
+              hasLyric: hasLyric,
+              isFavorite: isFavorite,
+              lastUpdate: lastUpdate,
+              lastExecution: lastExecution,
+              countExecution: countExecution)
     }
 }

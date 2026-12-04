@@ -53,7 +53,9 @@ struct ContentView: View {
                 LibraryView(musicsViewModel: musicsViewModel, libraryViewModel: libraryViewModel)
                     .navigationTitle(String())
             case .musics:
-                MusicsView(musicPlayerViewModel: musicPlayerViewModel, musicsViewModel: musicsViewModel)
+                MusicsView(musicPlayerViewModel: musicPlayerViewModel,
+                           musicsViewModel: musicsViewModel,
+                           libraryViewModel: libraryViewModel)
                     .navigationTitle(String())
             case .artists:
                 ArtistsView(musicPlayerViewModel: musicPlayerViewModel, artistsViewModel: artistsViewModel)

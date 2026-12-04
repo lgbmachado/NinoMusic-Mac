@@ -12,10 +12,30 @@ import UniformTypeIdentifiers
 struct MusicsView: View {
     @StateObject var musicPlayerViewModel: MusicPlayerViewModel
     @StateObject var musicsViewModel: MusicsViewModel
+    @ObservedObject var libraryViewModel: LibraryViewModel
     @State private var sortOrder = [KeyPathComparator(\Music.seq)]
     @State private var searchTerm: String = ""
     @State private var showExportResult = false
     @State private var exportSucceeded = false
+    @State private var showImportResult = false
+    @State private var importResultMessage = ""
+
+    private var showResultAlert: Binding<Bool> {
+        Binding(
+            get: { showExportResult || showImportResult },
+            set: { isPresented in
+                if !isPresented {
+                    showExportResult = false
+                    showImportResult = false
+                }
+            }
+        )
+    }
+
+    private var resultAlertTitle: LocalizedStringKey {
+        if showImportResult { return "Importação da playlist" }
+        return LocalizedStringKey(exportSucceeded ? "text_export_favorites_success" : "text_export_favorites_error")
+    }
     
     private var displayedMusics: [Music] {
         musicsViewModel.filteredMusics(searchTerm: searchTerm)
@@ -84,7 +104,7 @@ struct MusicsView: View {
                     infoColumns
                     executionColumns
                 }
-                
+
                 AlphabetIndexView(letters: musicsViewModel.availableLetters(in: displayedMusics)) { letter in
                     if let id = musicsViewModel.firstMusicId(forLetter: letter, in: displayedMusics) {
                         proxy.scrollTo(id, anchor: .top)
@@ -100,19 +120,30 @@ struct MusicsView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    MusicPlayerView(musicsPlayerViewModel: musicPlayerViewModel, selection: $musicsViewModel.idMusicSelected)
+                    MusicPlayerView(musicsPlayerViewModel: musicPlayerViewModel,
+                                    selection: $musicsViewModel.idMusicSelected)
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(LocalizedStringKey("text_export_favorites"), systemImage: "star.square.on.square") {
-                        exportFavorites()
+                    HStack {
+                        Button("Importar playlist M3U", systemImage: "music.note.list") {
+                            Task { await importFavorites() }
+                        }
+                        .help("Importar músicas da playlist como favoritas")
+
+                        Button(LocalizedStringKey("text_export_favorites"), systemImage: "star.square.on.square") {
+                            exportFavorites()
+                        }
+                        .help(LocalizedStringKey("text_export_favorites"))
+                        .disabled(!musicsViewModel.hasFavorites)
                     }
-                    .help(LocalizedStringKey("text_export_favorites"))
-                    .disabled(!musicsViewModel.hasFavorites)
                 }
             }
-            .alert(LocalizedStringKey(exportSucceeded ? "text_export_favorites_success" : "text_export_favorites_error"),
-                   isPresented: $showExportResult) {
+            .alert(resultAlertTitle, isPresented: showResultAlert) {
                 Button("OK", role: .cancel) { }
+            } message: {
+                if showImportResult {
+                    Text(importResultMessage)
+                }
             }
             .searchable(text: $searchTerm)
         }
@@ -126,6 +157,29 @@ struct MusicsView: View {
             exportSucceeded = musicsViewModel.exportFavoritesToM3U(url: url)
             showExportResult = true
         }
+    }
+
+    private func importFavorites() async {
+        let dialog = NSOpenPanel()
+        dialog.title = "Selecione uma playlist M3U"
+        dialog.allowedContentTypes = [.m3uPlaylist]
+        dialog.allowsMultipleSelection = false
+        dialog.canChooseDirectories = false
+        guard dialog.runModal() == .OK, let url = dialog.url else { return }
+
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+
+        guard let result = await musicsViewModel.importFavoritesFromM3U(url: url, libraryViewModel: libraryViewModel) else {
+            importResultMessage = "Não foi possível ler a playlist. Verifique se o arquivo está no formato M3U e tente novamente."
+            showImportResult = true
+            return
+        }
+
+        importResultMessage = "Adicionadas às favoritas: \(result.addedToFavorites). Importadas do disco: \(result.importedFromDisk). Já eram favoritas: \(result.alreadyFavorite). Ignoradas (arquivo ausente ou formato não suportado): \(result.ignoredMissingOrUnsupported)."
+        showImportResult = true
     }
 }
 

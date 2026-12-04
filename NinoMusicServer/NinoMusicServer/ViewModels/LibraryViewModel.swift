@@ -56,6 +56,16 @@ class LibraryViewModel: ObservableObject, MusicFilesDelegate {
         self.totalMusics = self.directories.reduce(0) { $0 + $1.musicCount }
         self.totalTime = self.directories.reduce(0.0) { $0 + $1.totalTime }
     }
+
+    func importMusicFile(at url: URL) async -> Bool {
+        let imported = await musicFiles.importMusicFile(at: url)
+        if imported {
+            directories = musicFiles.getDirectories()
+            totalMusics = directories.reduce(0) { $0 + $1.musicCount }
+            totalTime = directories.reduce(0) { $0 + $1.totalTime }
+        }
+        return imported
+    }
 }
 
 extension LibraryViewModel {
@@ -105,6 +115,73 @@ class MusicFiles {
             await updateMusicsDatabase { _ in
                 self.saveServerInfo()
             }
+        }
+    }
+
+    func importMusicFile(at url: URL) async -> Bool {
+        let fileURL = url.standardizedFileURL
+        guard fileURL.pathExtension.lowercased() == "mp3",
+              (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              !musicExists(filePath: fileURL.absoluteString) else {
+            return false
+        }
+
+        do {
+            let editor = ID3TagEditor()
+            let id3Tag = try editor.read(from: fileURL.path)
+            let artist = (id3Tag?.frames[.artist] as? ID3FrameWithStringContent)?.content ?? ""
+            let album = (id3Tag?.frames[.album] as? ID3FrameWithStringContent)?.content ?? ""
+            let year = (id3Tag?.frames[.recordingYear] as? ID3FrameWithIntegerContent)?.value
+                ?? (id3Tag?.frames[.recordingDateTime] as? ID3FrameRecordingDateTime)?.recordingDateTime.date?.year
+                ?? 0
+            let track = (id3Tag?.frames[.trackPosition] as? ID3FramePartOfTotal)?.part ?? 0
+            let title = (id3Tag?.frames[.title] as? ID3FrameWithStringContent)?.content ?? fileURL.deletingPathExtension().lastPathComponent
+            let genre = (id3Tag?.frames[.genre] as? ID3FrameGenre)?.description ?? ""
+            let duration = await Id3TagUtils.getDuration(url: fileURL)
+            let hasLyric: Bool
+            if let frame = id3Tag?.frames[.unsynchronizedLyrics(.unknown)] as? ID3FrameWithStringContent {
+                hasLyric = !frame.content.isEmpty
+            } else {
+                hasLyric = false
+            }
+
+            guard AddMusic(filePath: fileURL.absoluteString,
+                           musicTitle: title,
+                           artist: artist,
+                           album: album,
+                           year: year,
+                           track: track,
+                           duration: duration,
+                           genre: genre,
+                           hasLyric: hasLyric,
+                           isFavorite: true) else {
+                return false
+            }
+
+            let parentPath = fileURL.deletingLastPathComponent().path
+            if let directory = directories.first(where: {
+                parentPath == $0.path || parentPath.hasPrefix($0.path + "/")
+            }) {
+                _ = updateDirData(dirPath: directory.path,
+                                  countDir: directory.musicCount + 1,
+                                  totalTimeDir: directory.totalTime + Double(duration))
+            } else if addDirectory(dirPath: parentPath) {
+                _ = updateDirData(dirPath: parentPath, countDir: 1, totalTimeDir: Double(duration))
+            }
+            if let rows = try? helper?.sql(query: "SELECT COUNT(*) AS Total FROM \(DbConstants.TableMusic.tableName)"),
+               let databaseCount = rows.first?["Total"] as? Int {
+                let defaults = UserDefaults.standard
+                defaults.set(databaseCount, forKey: "MusicsCount")
+                defaults.set(Host.current().localizedName ?? "Nino Music Server", forKey: "ServerName")
+                let dateFormatter = DateFormatter()
+                dateFormatter.dateFormat = "yyyyMMddHHmmss"
+                defaults.set(dateFormatter.string(from: Date()), forKey: "LastUpdate")
+            }
+            directories = getDirectories()
+            return true
+        } catch {
+            print("Falha ao importar arquivo da playlist: \(error)")
+            return false
         }
     }
     
@@ -295,7 +372,7 @@ class MusicFiles {
         return false
     }
     
-    func AddMusic(filePath: String, musicTitle: String, artist: String, album: String, year: Int, track: Int, duration: Int, genre: String, hasLyric: Bool) -> Bool{
+    func AddMusic(filePath: String, musicTitle: String, artist: String, album: String, year: Int, track: Int, duration: Int, genre: String, hasLyric: Bool, isFavorite: Bool = false) -> Bool{
         let idArtist = getRowId(table: DbConstants.TableArtist.tableName, columnId: DbConstants.TableArtist.colArtistId, column1: DbConstants.TableArtist.colArtist, value1: artist)
         let idAlbum = getRowId(table: DbConstants.TableAlbum.tableName, columnId: DbConstants.TableAlbum.colAlbumId, column1: DbConstants.TableAlbum.colAlbum, value1: album, column2: DbConstants.TableAlbum.colYear, value2: String(year))
         let idGenre = getRowId(table: DbConstants.TableGenre.tableName, columnId: DbConstants.TableGenre.colGenreId, column1: DbConstants.TableGenre.colGenre, value1: genre)
@@ -323,7 +400,7 @@ class MusicFiles {
                        \"\(musicTitle.replacingOccurrences(of: "\"", with: "'"))\", 
                        \(idGenre), 
                        \(hasLyric ? 1 : 0),
-                       \(0),
+                       \(isFavorite ? 1 : 0),
                        \(Int(Date().timeIntervalSince1970)),
                        \(-1),
                        \(0) );

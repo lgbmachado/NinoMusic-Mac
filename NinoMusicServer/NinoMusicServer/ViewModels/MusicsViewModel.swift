@@ -8,6 +8,18 @@
 import SwiftUI
 import SQLite3
 
+struct M3UImportResult {
+    let addedToFavorites: Int
+    let importedFromDisk: Int
+    let alreadyFavorite: Int
+    let ignoredMissingOrUnsupported: Int
+}
+
+private struct M3UPlaylistEntry {
+    let path: String
+    let displayInfo: String?
+}
+
 class MusicsViewModel: BaseViewModel {
     @Published var musics: [Music] = []
     
@@ -175,6 +187,87 @@ class MusicsViewModel: BaseViewModel {
             print(error)
             return false
         }
+    }
+
+    func importFavoritesFromM3U(url: URL, libraryViewModel: LibraryViewModel) async -> M3UImportResult? {
+        guard let playlist = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        await reloadMusics()
+
+        let playlistDirectory = url.deletingLastPathComponent()
+        var entries = [M3UPlaylistEntry]()
+        var seenPaths = Set<String>()
+        var currentDisplayInfo: String?
+        for rawLine in playlist.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            if line.hasPrefix("#EXTINF:") {
+                let fields = line.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+                currentDisplayInfo = fields.count > 1
+                    ? String(fields[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    : nil
+                continue
+            }
+            guard !line.hasPrefix("#") else { continue }
+
+            let entryURL: URL
+            if let parsedURL = URL(string: line), parsedURL.isFileURL {
+                entryURL = parsedURL
+            } else {
+                let decodedPath = line.removingPercentEncoding ?? line
+                let path = (decodedPath as NSString).expandingTildeInPath
+                entryURL = path.hasPrefix("/")
+                    ? URL(fileURLWithPath: path)
+                    : playlistDirectory.appendingPathComponent(path)
+            }
+            let path = entryURL.standardizedFileURL.resolvingSymlinksInPath().path
+            if seenPaths.insert(path).inserted {
+                entries.append(M3UPlaylistEntry(path: path, displayInfo: currentDisplayInfo))
+            }
+            currentDisplayInfo = nil
+        }
+
+        var addedToFavorites = 0
+        var importedFromDisk = 0
+        var alreadyFavorite = 0
+        var ignoredFiles = 0
+        for entry in entries {
+            let normalizedPath = URL(fileURLWithPath: entry.path).standardizedFileURL.resolvingSymlinksInPath().path
+            let pathMatch = musics.first(where: { music in
+                let storedURL = URL(string: music.filePath)
+                let storedPath = storedURL.flatMap { $0.isFileURL ? $0.path : nil } ?? music.filePath
+                return URL(fileURLWithPath: storedPath).standardizedFileURL.resolvingSymlinksInPath().path == normalizedPath
+            })
+            let metadataMatch = entry.displayInfo.flatMap { displayInfo in
+                musics.first(where: { music in
+                    "\(music.artist) - \(music.musicTitle)".localizedCaseInsensitiveCompare(displayInfo) == .orderedSame
+                })
+            }
+            if let music = pathMatch ?? metadataMatch {
+                if music.isFavorite {
+                    alreadyFavorite += 1
+                } else {
+                    saveFavorite(idServer: music.idServer, isFavorite: true)
+                    addedToFavorites += 1
+                }
+            } else if (try? URL(fileURLWithPath: entry.path).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                      URL(fileURLWithPath: normalizedPath).pathExtension.lowercased() == "mp3",
+                      await libraryViewModel.importMusicFile(at: URL(fileURLWithPath: normalizedPath)) {
+                importedFromDisk += 1
+                addedToFavorites += 1
+            } else {
+                ignoredFiles += 1
+            }
+        }
+        if importedFromDisk > 0 {
+            NotificationCenter.default.post(name: .musicLibraryDidChange, object: nil)
+        }
+        if addedToFavorites > 0 {
+            await reloadMusics()
+        }
+        return M3UImportResult(addedToFavorites: addedToFavorites,
+                              importedFromDisk: importedFromDisk,
+                              alreadyFavorite: alreadyFavorite,
+                              ignoredMissingOrUnsupported: ignoredFiles)
     }
     
     func setIdSelection(selection: Music.ID) {

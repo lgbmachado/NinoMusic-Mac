@@ -27,6 +27,7 @@ struct MusicPlayerView: View {
             })
             .font(.system(size: 30))
             .buttonStyle(.borderless)
+            .offset(y: 5)
             Button(String(), systemImage: "playpause.circle", action: {
                 if self.musicsPlayerViewModel.isPlaying {
                     self.musicsPlayerViewModel.pause()
@@ -37,6 +38,7 @@ struct MusicPlayerView: View {
             })
             .font(.system(size: 30))
             .buttonStyle(.borderless)
+            .offset(y: 5)
             Button(String(), systemImage: "forward.circle", action: {
                 NotificationCenter.default.post(name: Notification.Name("nextTapped"),
                                                 object: nil,
@@ -47,6 +49,7 @@ struct MusicPlayerView: View {
             })
             .font(.system(size: 30))
             .buttonStyle(.borderless)
+            .offset(y: 5)
             Spacer(minLength: 15)
             Button(String(), systemImage: "music.note.tv", action: {
                 if musicsPlayerViewModel.currentMusic?.hasLyric ?? false {
@@ -55,6 +58,7 @@ struct MusicPlayerView: View {
             })
             .font(.system(size: 30))
             .buttonStyle(.borderless)
+            .offset(y: 5)
             VStack {
                 Slider(value: $musicsPlayerViewModel.position, in: 0...musicsPlayerViewModel.duration, onEditingChanged: { editing in
                     isMovingSlider = editing
@@ -66,14 +70,15 @@ struct MusicPlayerView: View {
                 Text(verbatim: musicsPlayerViewModel.isPlaying ? "\(musicsPlayerViewModel.timePosition) / \(musicsPlayerViewModel.timeDuration)" : "00:00 / 00:00")
                     .font(.caption2)
             }
+            .offset(y: 5)
 
             Spacer(minLength: 15)
             Image(nsImage: musicsPlayerViewModel.getImageCover() ?? NSImage())
                 .resizable()
-                .frame(width: 37, height: 37, alignment: .center)
-                .scaledToFit()
                 .aspectRatio(contentMode: .fit)
+                .frame(width: 37, height: 37, alignment: .center)
                 .border(.black)
+                .offset(y: 5)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(verbatim: musicsPlayerViewModel.currentMusic?.musicTitle ?? "")
@@ -85,7 +90,6 @@ struct MusicPlayerView: View {
             }
             .frame(width: 500, height: 49, alignment: .leading)
         }
-        .frame(maxHeight: .infinity, alignment: .center)
         .sheet(isPresented: $showingLyrics) {
             LyricView(lyricText: musicsPlayerViewModel.getLyrics() ?? "Falha ao obter letra da música \"\(musicsPlayerViewModel.currentMusic?.musicTitle ?? "Desconhecida")\".")
             

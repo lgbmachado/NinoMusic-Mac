@@ -36,15 +36,20 @@ class ServerViewModel: ObservableObject {
     @Published var serverPort: UInt = 8080                       // Número da porta de rede a ser acessado pelo cliente
     @Published var sharingProtocol: MusicSharingProtocol = .http // Define o protocolo de compartilhamento da música.
     @Published private(set) var isRunning = false                // Flag que indica se o servidor está em execução.
+    @Published private(set) var webAppURL: URL?
     
     private let webServer = GCDWebServer()                       // Objeto que gerencia o servidor web.
-    private let ssdpService = SSDPService()                      // Objeto que gerencia o serviço do protocolo UPnP
-    private let upnpMediaServer: UPnPMediaServer
-    private let coverResponseCache = NSCache<NSString, NSData>()
+    private let ssdpService = SSDPService()                      // Objeto que gerencia o serviço do protocolo SSDP (descoberta de rede)
+    private let upnpMediaServer: UPnPMediaServer                 // Objeto que gerencia o serviço do protocolo UPnP (compatilhamento de mídia)
+    private let coverResponseCache = NSCache<NSString, NSData>() // Objeto que armazena o cache com as capas dos álbuns
     private let coverCacheLock = NSLock()
     private var musicCoverKeys: [Int: String] = [:]
-    private var database: OpaquePointer?
+    private var database: OpaquePointer?                         // Objeto que gerencia o acesso ao banco de daodos
     
+    /// Construtor que instancia o objeto 'ServerViewModel'
+    ///
+    /// Use este método instaciar um objeto 'ServerViewModel'.
+    ///
     init() {
         let defaults = UserDefaults.standard
         let storedUUID = defaults.string(forKey: "UPnPDeviceUUID") ?? UUID().uuidString
@@ -63,28 +68,41 @@ class ServerViewModel: ObservableObject {
     /// Use este método para iniciar o servidor tanto de aplicativo como para aplicativo.
     ///
     func startMusicServer() {
+        //O servidor já está rodando? Náo, continua, sim encerra o método.
         guard !isRunning else { return }
+        //Inicia o web-server 'GCDWebServer', já instaciado na declaração da variável definindo o nome a servexibido.
         let started = webServer.start(withPort: serverPort, bonjourName: "Nino Music Server")
+        //Iniciou certinho?
         guard started else {
+            webAppURL = nil
+            //Não, escreve no log informando que algo deu errado
             logs.insert(ServerLog(dateTime: Date.now,
                                   type: .error,
                                   descr: "Falha ao iniciar o servidor na porta \(serverPort)."), at: 0)
             return
         }
-
+        //O protocolo em uso é o UnPN?
         if sharingProtocol == .upnp {
+            //Sim, mas conseguiu obter o endereço IP local?
             guard let localAddress = SSDPService.localIPv4Address() else {
+                //Não, pára o servidor ...
                 webServer.stop()
+                webAppURL = nil
+                //... e escreve no log informando que não conseguiu obter o IP local
                 logs.insert(ServerLog(dateTime: Date.now,
                                       type: .error,
                                       descr: "Não foi possível identificar o endereço da rede local."), at: 0)
                 return
             }
             do {
+                //Incia o protocolo SSDP que permite a descoberta de rede
                 try ssdpService.start(location: "http://\(localAddress):\(serverPort)/upnp/device.xml",
                                       uuid: upnpMediaServer.deviceUUID)
             } catch {
+                //Deu algum erro? Pára o servidor ...
                 webServer.stop()
+                webAppURL = nil
+                //... e escreve no log informando que não conseguiu iniciar o servidor SSDP
                 logs.insert(ServerLog(dateTime: Date.now,
                                       type: .error,
                                       descr: "Falha ao publicar o servidor UPnP: \(error.localizedDescription)"), at: 0)
@@ -92,7 +110,16 @@ class ServerViewModel: ObservableObject {
             }
         }
 
+        if sharingProtocol == .http,
+           let localAddress = SSDPService.localIPv4Address() {
+            webAppURL = URL(string: "http://\(localAddress):\(serverPort)")
+        } else {
+            webAppURL = nil
+        }
+
+        //Não deu nenhum erro até agora ...
         isRunning = true
+        //... então escreve no log informando que o servidor SSDP foi iniciado com sucesso
         logs.insert(ServerLog(dateTime: Date.now,
                               type: .info,
                               descr: "Servidor \(sharingProtocol.rawValue) inicializado com sucesso!"), at: 0)
@@ -105,6 +132,9 @@ class ServerViewModel: ObservableObject {
             }
             if request.path == "/" || request.path == "/index.html" {
                 return GCDWebServerDataResponse(html: self.webPlayerPage())!
+            }
+            if request.path == "/logo.png" {
+                return self.webAppLogoResponse()
             }
             let arrayParam = request.path.split(separator: "/")
             let command = String(arrayParam.first ?? "")
@@ -143,20 +173,21 @@ class ServerViewModel: ObservableObject {
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1">
-          <meta name="theme-color" content="#101114">
+          <meta name="theme-color" content="#f5f5f7">
           <title>Nino Music</title>
           <style>
-            :root{color-scheme:dark;--bg:#101114;--panel:#191a1f;--muted:#9799a3;--text:#f5f5f7;--accent:#c8f36a;--line:#2a2b31}
+            :root{color-scheme:light dark;--bg:#f5f5f7;--panel:#ffffff;--muted:#686a73;--text:#17181b;--accent:#78a923;--line:#d9dae0;--player-bg:#fffffff0;--row-hover:#eceef2;--search-focus:#8b8e98}
+            @media(prefers-color-scheme:dark){:root{--bg:#101114;--panel:#191a1f;--muted:#9799a3;--text:#f5f5f7;--accent:#c8f36a;--line:#2a2b31;--player-bg:#191a1fef;--row-hover:#222329;--search-focus:#62666f}}
             *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-            .shell{max-width:1050px;margin:auto;padding:32px 24px 130px}.top{display:flex;align-items:center;gap:12px;margin-bottom:32px}.mark{width:40px;height:40px;border-radius:13px;background:var(--accent);color:#171910;display:grid;place-items:center;font-size:21px;font-weight:800}.brand{font-size:19px;font-weight:700}.subtitle{font-size:12px;color:var(--muted);margin-top:3px}
-            .hero{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:20px}.hero h1{font-size:32px;letter-spacing:-1px;margin:0 0 6px}.hero p{color:var(--muted);margin:0}.search{width:min(320px,100%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;color:var(--text);font:inherit;outline:none}.search:focus{border-color:#62666f}
-            .list{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--panel)}.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.7fr) 54px 38px;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}.row:last-child{border:0}.row:hover,.row.active{background:#222329}.cover{width:48px;height:48px;border-radius:8px;object-fit:cover;background:#292a30;flex:none}.title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.artist,.album,.duration,.empty{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.play{border:0;background:transparent;color:var(--accent);font-size:18px;cursor:pointer}.empty{padding:28px;text-align:center}.player{position:fixed;bottom:0;left:0;right:0;background:#191a1feF;backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:13px 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,520px) minmax(0,1fr);gap:20px;align-items:center}.now{display:flex;align-items:center;gap:11px;min-width:0}.now-meta{min-width:0}.now-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.now-artist{font-size:12px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}audio{width:100%;height:38px}.count{text-align:right;color:var(--muted);font-size:12px}
+            .shell{max-width:1050px;margin:auto;padding:32px 24px 130px}.top{display:flex;align-items:center;gap:12px;margin-bottom:32px}.mark{width:40px;height:40px;border-radius:13px;object-fit:contain;flex:none}.brand{font-size:19px;font-weight:700}.subtitle{font-size:12px;color:var(--muted);margin-top:3px}
+            .hero{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:20px}.hero h1{font-size:32px;letter-spacing:-1px;margin:0 0 6px}.hero p{color:var(--muted);margin:0}.search{width:min(320px,100%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;color:var(--text);font:inherit;outline:none}.search:focus{border-color:var(--search-focus)}
+            .list{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--panel)}.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.7fr) 54px 38px;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}.row:last-child{border:0}.row:hover,.row.active{background:var(--row-hover)}.cover{width:48px;height:48px;border-radius:8px;object-fit:cover;background:var(--row-hover);flex:none}.title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.artist,.album,.duration,.empty{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.play{border:0;background:transparent;color:var(--accent);font-size:18px;cursor:pointer}.empty{padding:28px;text-align:center}.player{position:fixed;bottom:0;left:0;right:0;background:var(--player-bg);backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:13px 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,520px) minmax(0,1fr);gap:20px;align-items:center}.now{display:flex;align-items:center;gap:11px;min-width:0}.now-meta{min-width:0}.now-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.now-artist{font-size:12px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}audio{width:100%;height:38px;color-scheme:light dark}.count{text-align:right;color:var(--muted);font-size:12px}
             @media(max-width:650px){.shell{padding:22px 14px 120px}.hero{align-items:stretch;flex-direction:column}.hero h1{font-size:28px}.search{width:100%}.row{grid-template-columns:minmax(0,1fr) 38px;gap:10px;padding:11px}.album,.duration{display:none}.player{grid-template-columns:minmax(0,1fr) minmax(120px,1.2fr);gap:12px;padding:10px 14px}.player audio{grid-column:2;grid-row:1}.count{display:none}}
           </style>
         </head>
         <body>
           <main class="shell">
-            <header class="top"><div class="mark">♪</div><div><div class="brand">Nino Music</div><div class="subtitle">Sua biblioteca, em qualquer tela</div></div></header>
+            <header class="top"><img class="mark" src="/logo.png" alt="Logotipo Nino Music Server"><div><div class="brand">Nino Music</div><div class="subtitle">Sua biblioteca, em qualquer tela</div></div></header>
             <section class="hero"><div><h1>Biblioteca</h1><p id="summary">Carregando músicas…</p></div><input id="search" class="search" type="search" placeholder="Buscar música, artista ou álbum" aria-label="Buscar"></section>
             <section id="list" class="list" aria-live="polite"><div class="empty">Carregando biblioteca…</div></section>
           </main>
@@ -173,10 +204,21 @@ class ServerViewModel: ObservableObject {
         </html>
         """#
     }
+
+    private func webAppLogoResponse() -> GCDWebServerDataResponse {
+        guard let image = NSImage(named: NSImage.Name("NinoMusic")),
+              let tiffData = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiffData),
+              let data = bitmap.representation(using: .png, properties: [:]) else {
+            return response(statusCode: 404)
+        }
+        return GCDWebServerDataResponse(data: data, contentType: "image/png")
+    }
     
     func stopServer() {
         ssdpService.stop()
         self.webServer.stop()
+        webAppURL = nil
         isRunning = false
         self.logs.insert(ServerLog(dateTime: Date.now,
                                    type: .info,

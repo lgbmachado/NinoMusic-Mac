@@ -8,12 +8,21 @@
 
 import SwiftUI
 
+struct DownloadedAudio: Identifiable {
+    let id = UUID()
+    let url: URL
+    let size: Int64
+    let bitrate: String
+    let channels: String
+}
+
 class DownloadViewModel: ObservableObject {
     @Published var videos: [YouTubeItem] = []
     @Published var isLoading = false
     @Published var errorMessage: String? = nil
     @Published var downloadingVideoID: String?
     @Published var downloadMessage: String?
+    @Published var downloadedAudio: DownloadedAudio?
     @Published var downloadDirectory: URL {
         didSet {
             UserDefaults.standard.set(downloadDirectory.path, forKey: "DownloadDirectory")
@@ -108,6 +117,7 @@ class DownloadViewModel: ObservableObject {
 
             downloadingVideoID = video.id
             downloadMessage = nil
+            downloadedAudio = nil
 
             let outputDirectory: URL
             let ytDlpExecutableURL: URL
@@ -131,6 +141,7 @@ class DownloadViewModel: ObservableObject {
                         "--audio-format", "mp3",
                         "--audio-quality", "0",
                         "--output", outputDirectory.appendingPathComponent("%(title)s.%(ext)s").path,
+                        "--print", "after_move:filepath",
                         "https://www.youtube.com/watch?v=\(videoID)"
                     ]
                     process.environment = [
@@ -138,8 +149,9 @@ class DownloadViewModel: ObservableObject {
                     ]
 
                     let errorPipe = Pipe()
+                    let outputPipe = Pipe()
                     process.standardError = errorPipe
-                    process.standardOutput = Pipe()
+                    process.standardOutput = outputPipe
                     try process.run()
                     process.waitUntilExit()
 
@@ -150,9 +162,19 @@ class DownloadViewModel: ObservableObject {
                         throw DownloadError.processFailed(details ?? "O yt-dlp terminou com erro.")
                     }
 
+                    let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+                    guard let output = String(data: outputData, encoding: .utf8),
+                          let filePath = output.split(whereSeparator: \.isNewline).last.map(String.init) else {
+                        throw DownloadError.processFailed("O yt-dlp não informou o caminho do arquivo criado.")
+                    }
+                    let fileURL = URL(fileURLWithPath: filePath.trimmingCharacters(in: .whitespacesAndNewlines))
+                    let audioInfo = Self.audioInfo(for: fileURL)
+                    let fileSize = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+                    let result = DownloadedAudio(url: fileURL, size: fileSize, bitrate: audioInfo.bitrate, channels: audioInfo.channels)
+
                     await MainActor.run {
                         self?.downloadingVideoID = nil
-                        self?.downloadMessage = "MP3 salvo em: \(outputDirectory.path)"
+                        self?.downloadedAudio = result
                     }
                 } catch {
                     await MainActor.run {
@@ -160,6 +182,53 @@ class DownloadViewModel: ObservableObject {
                         self?.downloadMessage = error.localizedDescription
                     }
                 }
+            }
+        }
+
+        func confirmDownloadedAudio() {
+            downloadedAudio = nil
+        }
+
+        func deleteDownloadedAudio() {
+            guard let audio = downloadedAudio else { return }
+            do {
+                try FileManager.default.removeItem(at: audio.url)
+                downloadedAudio = nil
+            } catch {
+                downloadMessage = "Não foi possível excluir o arquivo: \(error.localizedDescription)"
+                downloadedAudio = nil
+            }
+        }
+
+        private static func audioInfo(for fileURL: URL) -> (bitrate: String, channels: String) {
+            guard let path = ["/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe", "/usr/bin/ffprobe"]
+                .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+                return ("Indisponível", "Indisponível")
+            }
+            let probe = Process()
+            probe.executableURL = URL(fileURLWithPath: path)
+            probe.arguments = ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=bit_rate,channels", "-of", "default=noprint_wrappers=1", fileURL.path]
+            probe.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"]
+            let pipe = Pipe()
+            probe.standardOutput = pipe
+            probe.standardError = Pipe()
+            do {
+                try probe.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                probe.waitUntilExit()
+                guard probe.terminationStatus == 0, let output = String(data: data, encoding: .utf8) else {
+                    return ("Indisponível", "Indisponível")
+                }
+                let values = Dictionary(uniqueKeysWithValues: output.split(whereSeparator: \.isNewline).compactMap { line -> (String, String)? in
+                    let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard parts.count == 2 else { return nil }
+                    return (parts[0], parts[1])
+                })
+                let bitrate = Int(values["bit_rate"] ?? "").map { "\(Int((Double($0) / 1000).rounded())) kbps" } ?? "Indisponível"
+                let channels = Int(values["channels"] ?? "").map { $0 == 2 ? "Estéreo (2 canais)" : "Mono (\($0) canal(is))" } ?? "Indisponível"
+                return (bitrate, channels)
+            } catch {
+                return ("Indisponível", "Indisponível")
             }
         }
 

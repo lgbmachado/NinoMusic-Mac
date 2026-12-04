@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import CoreImage.CIFilterBuiltins
 
 struct ServerView: View {
     @ObservedObject var serverViewModel: ServerViewModel
@@ -15,6 +16,7 @@ struct ServerView: View {
     }
     
     @State private var showAlert = false
+    private let qrContext = CIContext()
     
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -26,6 +28,30 @@ struct ServerView: View {
             .pickerStyle(.segmented)
             .frame(maxWidth: 280)
             .disabled(serverViewModel.isRunning)
+
+            if let webAppURL = serverViewModel.webAppURL,
+               let qrImage = makeQRCode(for: webAppURL) {
+                HStack(spacing: 16) {
+                    Image(nsImage: qrImage)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 144, height: 144)
+                        .accessibilityLabel("QR code para acessar o app Web")
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("App Web disponível")
+                            .font(.headline)
+                        Text(webAppURL.absoluteString)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                        Text("Escaneie o QR code para abrir no navegador.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(12)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+            }
 
             Table(tableData) {
                 TableColumn(LocalizedStringKey("text_date_time")) {serverLog in
@@ -75,6 +101,17 @@ struct ServerView: View {
                 }
             }
         }
+    }
+
+    private func makeQRCode(for url: URL) -> NSImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(url.absoluteString.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage,
+              let cgImage = qrContext.createCGImage(output, from: output.extent) else {
+            return nil
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: 144, height: 144))
     }
     
     func DateString(_ date: Date) -> String {

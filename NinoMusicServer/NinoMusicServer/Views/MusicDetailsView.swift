@@ -91,7 +91,7 @@ struct TagView: View {
                     .font(.caption2)
                     .padding(.bottom, -7)
                 HStack {
-                    SecureField("Token do Discogs", text: $discogsUserToken)
+                    SecureField("Token pessoal do Discogs", text: $discogsUserToken)
                     Button {
                         showDiscogsResults = true
                         Task {
@@ -102,6 +102,9 @@ struct TagView: View {
                     }
                     .disabled(tagEditorViewModel.musicSelectedDraft.musicTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tagEditorViewModel.musicSelectedDraft.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tagEditorViewModel.isSearchingDiscogs)
                 }
+                Text("A busca exige um token pessoal válido da sua conta Discogs.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 .sheet(isPresented: $showDiscogsResults) {
                     DiscogsAlbumsSheet(tagEditorViewModel: tagEditorViewModel) { album, track in
                         Task {

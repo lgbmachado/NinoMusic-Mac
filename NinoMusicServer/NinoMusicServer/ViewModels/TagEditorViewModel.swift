@@ -164,6 +164,9 @@ private enum DiscogsLookupError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .requestFailed(let statusCode, let message):
+            if statusCode == 401 {
+                return "O Discogs exige um token pessoal válido para pesquisar. Confira o token informado e tente novamente."
+            }
             return "Discogs retornou HTTP \(statusCode): \(message)"
         case .unsupportedImageFormat:
             return "Não foi possível reconhecer o formato da imagem da capa retornada pelo Discogs."
@@ -566,10 +569,17 @@ class TagEditorViewModel: BaseViewModel {
     func searchDiscogsAlbums() async {
         let artist = musicSelectedDraft.artist.trimmingCharacters(in: .whitespacesAndNewlines)
         let track = musicSelectedDraft.musicTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = UserDefaults.standard.string(forKey: "DiscogsUserToken")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         guard !artist.isEmpty, !track.isEmpty else {
             discogsAlbums = []
             discogsErrorMessage = "Informe o nome da música e do artista para buscar no Discogs."
+            return
+        }
+
+        guard !token.isEmpty else {
+            discogsAlbums = []
+            discogsErrorMessage = "Informe seu token pessoal do Discogs para pesquisar álbuns."
             return
         }
 

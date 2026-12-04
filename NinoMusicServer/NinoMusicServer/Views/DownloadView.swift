@@ -90,6 +90,25 @@ struct DownloadView: View {
         } message: {
             Text(downloadViewModel.downloadMessage ?? "")
         }
+        .alert("Download concluído", isPresented: .init(
+            get: { downloadViewModel.downloadedAudio != nil },
+            set: { isPresented in
+                if !isPresented {
+                    downloadViewModel.confirmDownloadedAudio()
+                }
+            }
+        )) {
+            Button("Excluir arquivo", role: .destructive) {
+                downloadViewModel.deleteDownloadedAudio()
+            }
+            Button("Confirmar", role: .cancel) {
+                downloadViewModel.confirmDownloadedAudio()
+            }
+        } message: {
+            if let audio = downloadViewModel.downloadedAudio {
+                Text("Arquivo: \(audio.url.lastPathComponent)\nCanais: \(audio.channels)\nTaxa de bits: \(audio.bitrate)\nTamanho: \(ByteCountFormatter.string(fromByteCount: audio.size, countStyle: .file))\n\n\(audio.url.path)")
+            }
+        }
     }
     
     private func performSearch() {

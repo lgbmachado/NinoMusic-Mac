@@ -39,6 +39,7 @@ class ServerViewModel: ObservableObject {
     @Published private(set) var webAppURL: URL?
     
     private let webServer = GCDWebServer()                       // Objeto que gerencia o servidor web.
+    private let webAppBasePath = "/ninomusic"
     private let ssdpService = SSDPService()                      // Objeto que gerencia o serviço do protocolo SSDP (descoberta de rede)
     private let upnpMediaServer: UPnPMediaServer                 // Objeto que gerencia o serviço do protocolo UPnP (compatilhamento de mídia)
     private let coverResponseCache = NSCache<NSString, NSData>() // Objeto que armazena o cache com as capas dos álbuns
@@ -112,7 +113,7 @@ class ServerViewModel: ObservableObject {
 
         if sharingProtocol == .http,
            let localAddress = SSDPService.localIPv4Address() {
-            webAppURL = URL(string: "http://\(localAddress):\(serverPort)")
+            webAppURL = URL(string: "http://\(localAddress):\(serverPort)\(webAppBasePath)")
         } else {
             webAppURL = nil
         }
@@ -130,13 +131,21 @@ class ServerViewModel: ObservableObject {
             if request.path.hasPrefix("/upnp/") {
                 return self.upnpGetResponse(path: request.path)
             }
-            if request.path == "/" || request.path == "/index.html" {
+            let requestPath: String
+            if request.path == self.webAppBasePath {
+                requestPath = "/"
+            } else if request.path.hasPrefix(self.webAppBasePath + "/") {
+                requestPath = String(request.path.dropFirst(self.webAppBasePath.count))
+            } else {
+                requestPath = request.path
+            }
+            if requestPath == "/" || requestPath == "/index.html" {
                 return GCDWebServerDataResponse(html: self.webPlayerPage())!
             }
-            if request.path == "/logo.png" {
+            if requestPath == "/logo.png" {
                 return self.webAppLogoResponse()
             }
-            let arrayParam = request.path.split(separator: "/")
+            let arrayParam = requestPath.split(separator: "/")
             let command = String(arrayParam.first ?? "")
             switch ServerComand(rawValue: command) {
             case .playMusic:
@@ -187,18 +196,18 @@ class ServerViewModel: ObservableObject {
         </head>
         <body>
           <main class="shell">
-            <header class="top"><img class="mark" src="/logo.png" alt="Logotipo Nino Music Server"><div><div class="brand">Nino Music</div><div class="subtitle">Sua biblioteca, em qualquer tela</div></div></header>
+            <header class="top"><img class="mark" src="/ninomusic/logo.png" alt="Logotipo Nino Music Server"><div><div class="brand">Nino Music</div><div class="subtitle">Sua biblioteca, em qualquer tela</div></div></header>
             <section class="hero"><div><h1>Biblioteca</h1><p id="summary">Carregando músicas…</p></div><input id="search" class="search" type="search" placeholder="Buscar música, artista ou álbum" aria-label="Buscar"></section>
             <section id="list" class="list" aria-live="polite"><div class="empty">Carregando biblioteca…</div></section>
           </main>
           <footer class="player"><div class="now"><img id="current-cover" class="cover" alt="" hidden><div class="now-meta"><div id="current-title" class="now-title">Selecione uma música</div><div id="current-artist" class="now-artist">Nino Music</div></div></div><audio id="audio" controls preload="none"></audio><div id="count" class="count"></div></footer>
           <script>
-            const list=document.getElementById('list'),search=document.getElementById('search'),audio=document.getElementById('audio');let tracks=[],currentId=null;
+            const base='/ninomusic',list=document.getElementById('list'),search=document.getElementById('search'),audio=document.getElementById('audio');let tracks=[],currentId=null;
             const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
             const duration=n=>{n=Number(n)||0;return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};
             function render(){const q=search.value.trim().toLocaleLowerCase();const shown=tracks.filter(t=>[t.musicTitle,t.artist,t.album].join(' ').toLocaleLowerCase().includes(q));document.getElementById('summary').textContent=`${tracks.length.toLocaleString('pt-BR')} músicas na biblioteca`;document.getElementById('count').textContent=`${shown.length.toLocaleString('pt-BR')} faixas`;list.innerHTML=shown.length?shown.map(t=>`<article class="row ${currentId===t.idServer?'active':''}" data-id="${t.idServer}" tabindex="0"><div><div class="title">${esc(t.musicTitle||'Sem título')}</div><div class="artist">${esc(t.artist||'Artista desconhecido')}</div></div><div class="album">${esc(t.album||'')}</div><div class="duration">${duration(t.duration)}</div><button class="play" aria-label="Reproduzir">▶</button></article>`).join(''):'<div class="empty">Nenhuma música encontrada.</div>';list.querySelectorAll('.row').forEach(row=>{const play=()=>start(Number(row.dataset.id));row.addEventListener('click',play);row.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();play()}})})}
-            function start(id){const track=tracks.find(t=>Number(t.idServer)===id);if(!track)return;currentId=id;document.getElementById('current-title').textContent=track.musicTitle||'Sem título';document.getElementById('current-artist').textContent=track.artist||'Artista desconhecido';const cover=document.getElementById('current-cover');cover.hidden=false;cover.src=`/getCover/${id}`;cover.onerror=()=>{cover.hidden=true};audio.src=`/playMusic/${id}`;audio.play().catch(()=>{});render()}
-            search.addEventListener('input',render);fetch('/listMusic').then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{tracks=Array.isArray(data)?data:[];render()}).catch(()=>{list.innerHTML='<div class="empty">Não foi possível carregar a biblioteca. Atualize a página.</div>';document.getElementById('summary').textContent='Servidor indisponível'})
+            function start(id){const track=tracks.find(t=>Number(t.idServer)===id);if(!track)return;currentId=id;document.getElementById('current-title').textContent=track.musicTitle||'Sem título';document.getElementById('current-artist').textContent=track.artist||'Artista desconhecido';const cover=document.getElementById('current-cover');cover.hidden=false;cover.src=`${base}/getCover/${id}`;cover.onerror=()=>{cover.hidden=true};audio.src=`${base}/playMusic/${id}`;audio.play().catch(()=>{});render()}
+            search.addEventListener('input',render);fetch(`${base}/listMusic`).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{tracks=Array.isArray(data)?data:[];render()}).catch(()=>{list.innerHTML='<div class="empty">Não foi possível carregar a biblioteca. Atualize a página.</div>';document.getElementById('summary').textContent='Servidor indisponível'})
           </script>
         </body>
         </html>
@@ -368,40 +377,26 @@ class ServerViewModel: ObservableObject {
     }
     
     private func getLyric(arrayParam: [String.SubSequence]) -> GCDWebServerDataResponse {
-        var result = GCDWebServerDataResponse()
-        if arrayParam.count > 1 {
-            let param = arrayParam[1]
-            getMusicById(id: Int(param) ?? 0, completion: { path in
-                if let path = (path! as NSString).removingPercentEncoding?.replacingOccurrences(of: "file://", with: "") {
-                    let url = URL(fileURLWithPath: path)
-                    if FileManager.default.fileExists(atPath: url.path) {
-                        if let lyricString = Id3TagUtils.getLyrics(path: url.path) {
-                            self.logs.insert(ServerLog(dateTime: Date.now,
-                                                       type: .info,
-                                                       descr: "Enviada letra da música."), at: 0)
-                            result = GCDWebServerDataResponse(data: lyricString.data(using: .utf8) ?? Data(), contentType: "text/plain")
-                        } else {
-                            self.logs.insert(ServerLog(dateTime: Date.now,
-                                                       type: .error,
-                                                       descr: "Falha ao obter a letra da música do arquivo\"\(url.lastPathComponent)\"!"), at: 0)
-                            result = GCDWebServerDataResponse(html: "<html><body><p>ERRO: FALHA AO LER ARQUIVO</p></body></html>")!
-                        }
-
-                    } else {
-                        self.logs.insert(ServerLog(dateTime: Date.now,
-                                                   type: .error,
-                                                   descr: "Arquivo \"\(url.lastPathComponent)\" não encontrado!"), at: 0)
-                        result = GCDWebServerDataResponse(html: "<html><body><p>ERRO: ARQUIVO NÃO ENCONTRADO</p></body></html>")!
-                    }
-                }
-            })
-        } else {
+        guard arrayParam.count > 1, let musicID = Int(arrayParam[1]) else {
             self.logs.insert(ServerLog(dateTime: Date.now,
                                        type: .error,
-                                       descr: "Solicitação sem parâmetro!"), at: 0)
-            result = GCDWebServerDataResponse(html: "<html><body><p>ERRO: FALTA PARÂMETRO</p></body></html>")!
+                                       descr: "Solicitação de letra sem parâmetro válido."), at: 0)
+            return response(statusCode: 400)
         }
-        return result
+
+        guard let path = musicPath(for: musicID),
+              FileManager.default.fileExists(atPath: path) else {
+            return response(statusCode: 404)
+        }
+        guard let lyric = Id3TagUtils.getLyrics(path: path),
+              !lyric.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return response(statusCode: 404)
+        }
+
+        self.logs.insert(ServerLog(dateTime: Date.now,
+                                   type: .info,
+                                   descr: "Enviada letra da música."), at: 0)
+        return GCDWebServerDataResponse(data: Data(lyric.utf8), contentType: "text/plain; charset=utf-8")
     }
     
     private func getServerInfo() -> GCDWebServerDataResponse {
@@ -435,7 +430,8 @@ class ServerViewModel: ObservableObject {
            \(DbConstants.TableAlbum.colAlbum),
            \(DbConstants.TableGenre.colGenre),
            \(DbConstants.TableAlbum.colYear),
-           \(DbConstants.TableMusic.colHasLyrics)
+           \(DbConstants.TableMusic.colHasLyrics),
+           \(DbConstants.TableMusic.colIsFavorite)
         FROM
            \(DbConstants.TableMusic.tableName)
            INNER JOIN \(DbConstants.TableArtist.tableName) ON \(DbConstants.TableArtist.tableName).\(DbConstants.TableArtist.colArtistId) = \(DbConstants.TableMusic.colIdArtist)
@@ -461,6 +457,7 @@ class ServerViewModel: ObservableObject {
                 let genre = String(cString: sqlite3_column_text(queryStatement, 6))
                 let duration = Int(sqlite3_column_int(queryStatement, 4))
                 let hasLyric = Int(sqlite3_column_int(queryStatement, 8)) == 1
+                let isFavorite = Int(sqlite3_column_int(queryStatement, 9)) == 1
     
                 musicListRemote.append(Music(seq: seq,
                                              idServer: idServer,
@@ -473,7 +470,7 @@ class ServerViewModel: ObservableObject {
                                              duration: duration,
                                              filePath: "",
                                              hasLyric: hasLyric,
-                                             isFavorite: false,
+                                             isFavorite: isFavorite,
                                              lastUpdate: Date(),
                                              lastExecution: Date(),
                                              countExecution: 0))

@@ -15,6 +15,7 @@ struct MusicsView: View {
     @ObservedObject var libraryViewModel: LibraryViewModel
     @State private var sortOrder = [KeyPathComparator(\Music.seq)]
     @State private var searchTerm: String = ""
+    @State private var selectionScrollAnchor: UnitPoint = .center
     
     private var displayedMusics: [Music] {
         musicsViewModel.filteredMusics(searchTerm: searchTerm)
@@ -44,7 +45,10 @@ struct MusicsView: View {
             .help("Reproduzir música")
         }
         .width(50)
-        TableColumn(LocalizedStringKey("text_title"), value: \Music.musicTitle)
+        TableColumn(LocalizedStringKey("text_title"), value: \Music.musicTitle) { music in
+            Text(verbatim: music.musicTitle)
+                .id(music.id)
+        }
         TableColumn(LocalizedStringKey("text_artists"), value: \Music.artist)
         TableColumn(LocalizedStringKey("text_album"), value: \Music.album)
         TableColumn(LocalizedStringKey("text_track")) { (music: Music) in
@@ -102,7 +106,12 @@ struct MusicsView: View {
 
                 AlphabetIndexView(letters: musicsViewModel.availableLetters(in: displayedMusics)) { letter in
                     if let id = musicsViewModel.firstMusicId(forLetter: letter, in: displayedMusics) {
-                        proxy.scrollTo(id, anchor: .top)
+                        if musicsViewModel.idMusicSelected == id {
+                            proxy.scrollTo(id, anchor: .top)
+                            return
+                        }
+                        selectionScrollAnchor = .top
+                        musicsViewModel.idMusicSelected = id
                     }
                 }
             }
@@ -114,7 +123,10 @@ struct MusicsView: View {
                                                              queue: displayedMusics.sorted(using: sortOrder),
                                                              origin: .musics)
                 }
-                proxy.scrollTo(musicsViewModel.idMusicSelected , anchor: .center)
+                if let newSelected {
+                    proxy.scrollTo(newSelected, anchor: selectionScrollAnchor)
+                }
+                selectionScrollAnchor = .center
             }
             .toolbar {
                 ToolbarItem(placement: .navigation) {

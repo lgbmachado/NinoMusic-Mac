@@ -291,14 +291,10 @@ class MusicsViewModel: BaseViewModel {
     }
     
     func availableLetters(in musics: [Music]) -> [String] {
-        var letters = [String]()
-        for music in musics {
-            let letter = String(music.musicTitle.first ?? " ").uppercased()
-            if letters.last != letter {
-                letters.append(letter)
-            }
-        }
-        return letters
+        Array(Set(musics.compactMap { music in
+            music.musicTitle.first.map { String($0).uppercased() }
+        }))
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
     
     func firstMusicId(forLetter letter: String, in musics: [Music]) -> Music.ID? {

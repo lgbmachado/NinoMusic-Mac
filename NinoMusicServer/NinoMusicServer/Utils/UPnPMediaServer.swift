@@ -143,13 +143,20 @@ struct UPnPMediaServer {
     private func children(of objectID: String, musics: [Music], baseURL: String) -> [String] {
         switch objectID {
         case "0":
-            return [container(id: "music", parentID: "0", title: "Músicas", childCount: 3)]
+            return [
+                container(id: "music", parentID: "0", title: "Músicas", childCount: 3),
+                container(id: "favorites", parentID: "0", title: "Favoritos", childCount: musics.filter { $0.isFavorite }.count)
+            ]
         case "music":
             return [
                 container(id: "all", parentID: "music", title: "Todas as músicas", childCount: musics.count),
                 container(id: "albums", parentID: "music", title: "Álbuns", childCount: albums(in: musics).count),
                 container(id: "artists", parentID: "music", title: "Artistas", childCount: artists(in: musics).count)
             ]
+        case "favorites":
+            return musics.filter { $0.isFavorite }.map {
+                item($0, parentID: "favorites", baseURL: baseURL, objectID: "favorite-track:\($0.idServer)")
+            }
         case "all":
             return musics.map { item($0, parentID: "all", baseURL: baseURL) }
         case "albums":
@@ -174,9 +181,14 @@ struct UPnPMediaServer {
     }
 
     private func metadata(for objectID: String, musics: [Music], baseURL: String) -> [String] {
-        if objectID == "0" { return [container(id: "0", parentID: "-1", title: "Nino Music", childCount: 1)] }
+        if objectID == "0" { return [container(id: "0", parentID: "-1", title: "Nino Music", childCount: 2)] }
         if objectID == "music" { return [container(id: "music", parentID: "0", title: "Músicas", childCount: 3)] }
         if objectID == "all" { return [container(id: "all", parentID: "music", title: "Todas as músicas", childCount: musics.count)] }
+        if objectID == "favorites" { return [container(id: "favorites", parentID: "0", title: "Favoritos", childCount: musics.filter { $0.isFavorite }.count)] }
+        if objectID.hasPrefix("favorite-track:"),
+           let music = musics.first(where: { "favorite-track:\($0.idServer)" == objectID && $0.isFavorite }) {
+            return [item(music, parentID: "favorites", baseURL: baseURL, objectID: objectID)]
+        }
         if let music = musics.first(where: { "track:\($0.idServer)" == objectID }) {
             return [item(music, parentID: "all", baseURL: baseURL)]
         }
@@ -191,10 +203,13 @@ struct UPnPMediaServer {
         return []
     }
 
-    private func item(_ music: Music, parentID: String, baseURL: String) -> String {
+    private func item(_ music: Music, parentID: String, baseURL: String, objectID: String? = nil) -> String {
         let duration = TimeInterval(music.duration).upnpDuration
+        let id = objectID ?? "track:\(music.idServer)"
+        let lyricsAddress = "\(baseURL)/getLyric/\(music.idServer)".xmlEscaped
+        let lyricsURI = music.hasLyric ? "<upnp:lyricsURI>\(lyricsAddress)</upnp:lyricsURI>" : ""
         return """
-        <item id="track:\(music.idServer)" parentID="\(parentID)" restricted="1"><dc:title>\(music.musicTitle.xmlEscaped)</dc:title><upnp:artist>\(music.artist.xmlEscaped)</upnp:artist><upnp:album>\(music.album.xmlEscaped)</upnp:album><upnp:genre>\(music.genre.xmlEscaped)</upnp:genre><upnp:albumArtURI dlna:profileID="JPEG_TN" xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">\(baseURL)/getCover/\(music.idServer)</upnp:albumArtURI><res protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_PN=MP3" duration="\(duration)">\(baseURL)/playMusic/\(music.idServer)</res><upnp:class>object.item.audioItem.musicTrack</upnp:class></item>
+        <item id="\(id)" parentID="\(parentID)" restricted="1"><dc:title>\(music.musicTitle.xmlEscaped)</dc:title><upnp:artist>\(music.artist.xmlEscaped)</upnp:artist><upnp:album>\(music.album.xmlEscaped)</upnp:album><upnp:genre>\(music.genre.xmlEscaped)</upnp:genre>\(lyricsURI)<upnp:albumArtURI dlna:profileID="JPEG_TN" xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">\(baseURL)/getCover/\(music.idServer)</upnp:albumArtURI><res protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_PN=MP3" duration="\(duration)">\(baseURL)/playMusic/\(music.idServer)</res><upnp:class>object.item.audioItem.musicTrack</upnp:class></item>
         """
     }
 

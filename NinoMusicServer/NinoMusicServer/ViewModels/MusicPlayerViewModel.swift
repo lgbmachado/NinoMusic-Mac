@@ -23,6 +23,7 @@ class MusicPlayerViewModel: NSObject, ObservableObject {
     @Published var position: Double = 0
     @Published var timeDuration = "00:00"
     @Published var timePosition = "00:00"
+    @Published var visualizerSamples = Array(repeating: Float.zero, count: 64)
 
     private var player: AVAudioPlayer?
     private var playbackQueue: [Music] = []
@@ -118,6 +119,7 @@ class MusicPlayerViewModel: NSObject, ObservableObject {
             let newPlayer = try AVAudioPlayer(contentsOf: url)
             newPlayer.delegate = self
             newPlayer.prepareToPlay()
+            newPlayer.isMeteringEnabled = true
             progressTimer?.invalidate()
             player?.stop()
             currentMusic = music
@@ -126,6 +128,7 @@ class MusicPlayerViewModel: NSObject, ObservableObject {
             position = 0
             timeDuration = String().secondsToTime(seconds: Int(duration))
             timePosition = "00:00"
+            visualizerSamples = Array(repeating: 0, count: 64)
             isPlaying = newPlayer.play()
             NotificationCenter.default.post(name: Notification.Name("playerActiveTrackChanged"),
                                             object: nil,
@@ -164,6 +167,7 @@ class MusicPlayerViewModel: NSObject, ObservableObject {
         position = 0
         timeDuration = "00:00"
         timePosition = "00:00"
+        visualizerSamples = Array(repeating: 0, count: 64)
         activeQueueIndex = nil
     }
 
@@ -184,13 +188,17 @@ class MusicPlayerViewModel: NSObject, ObservableObject {
 
     private func startProgressTimer() {
         progressTimer?.invalidate()
-        progressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+        progressTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] timer in
             guard let self, let player = self.player else {
                 timer.invalidate()
                 return
             }
+            player.updateMeters()
             self.position = player.currentTime
             self.timePosition = String().secondsToTime(seconds: Int(self.position))
+            let decibels = player.averagePower(forChannel: 0)
+            let level = decibels <= -60 ? Float.zero : min(1, max(0, (decibels + 60) / 60))
+            self.visualizerSamples = Array(self.visualizerSamples.dropFirst()) + [level]
         }
     }
 

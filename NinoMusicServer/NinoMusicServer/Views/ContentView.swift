@@ -40,7 +40,6 @@ struct ContentView: View {
     @ObservedObject var downloadViewModel: DownloadViewModel
     
     @State private var selection: ItemMenu = .musics
-    @State private var showConfig = false
     @State private var showLoadingSheet = false
     @State private var didRunInitialLoad = false
     
@@ -49,9 +48,6 @@ struct ContentView: View {
             SidebarView(selection: $selection)
         } detail: {
             switch selection {
-            case .libray:
-                LibraryView(musicsViewModel: musicsViewModel, libraryViewModel: libraryViewModel)
-                    .navigationTitle(String())
             case .musics:
                 MusicsView(musicPlayerViewModel: musicPlayerViewModel,
                            musicsViewModel: musicsViewModel,
@@ -78,6 +74,13 @@ struct ContentView: View {
             case .download:
                 DownloadView(downloadViewModel: downloadViewModel)
                     .navigationTitle(String())
+            case .configurations:
+                ConfigurationsView(libraryViewModel: libraryViewModel,
+                                   musicsViewModel: musicsViewModel,
+                                   tagEditorViewModel: tagEditorViewModel,
+                                   downloadViewModel: downloadViewModel,
+                                   serverViewModel: serverViewModel)
+                    .navigationTitle("Configurações")
             }
         }
         .sheet(isPresented: $showLoadingSheet) {
@@ -109,18 +112,6 @@ struct ContentView: View {
                 _ = await musicsViewModel.reloadMusics()
                 _ = await artistsViewModel.reloadArtists()
                 _ = await albunsViewModel.reloadAlbuns()
-            }
-        }
-        .sheet(isPresented: $showConfig) {
-            ConfigurationsView(tagEditorViewModel: tagEditorViewModel,
-                               downloadViewModel: downloadViewModel,
-                               serverViewModel: serverViewModel)
-        }
-        .toolbar{
-            ToolbarItem(placement: .automatic) {
-                Button(String(), systemImage: "gear.circle", action: {
-                    showConfig = true
-                })
             }
         }
     }

@@ -10,70 +10,38 @@ import SwiftUI
 import ID3TagEditor
 
 struct ConfigurationsView: View {
+    @ObservedObject var libraryViewModel: LibraryViewModel
+    @ObservedObject var musicsViewModel: MusicsViewModel
     @ObservedObject var tagEditorViewModel: TagEditorViewModel
     @ObservedObject var downloadViewModel: DownloadViewModel
     @ObservedObject var serverViewModel: ServerViewModel
-    
-    @Environment(\.dismiss) private var dismiss
-    
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Spacer()
-            HStack(spacing: 10) {
-                Image(nsImage: NSImage(named: "NinoMusic") ?? NSImage(named: NSImage.applicationIconName)!)
-                    .resizable()
-                    .renderingMode(.template)
-                    .foregroundStyle(.primary)
-                    .scaledToFit()
-                    .frame(width: 32, height: 32)
-                Text("Configurações")
-                    .font(.title)
-                    .fontWeight(.semibold)
-            }
-            
-            Divider()
-            
-            TabView {
-                TagEditorConfig(tagEditorViewModel: tagEditorViewModel)
-                    .tabItem {
-                        Image(systemName: "")
-                        Text("Edição de Tags")
-                    }
-                FileNameConfig(tagEditorViewModel: tagEditorViewModel)
-                    .tabItem {
-                        Image(systemName: "")
-                        Text("Nome do Arquivo")
-                    }
-                DownloadConfig(downloadViewModel: downloadViewModel)
-                    .tabItem {
-                        Image(systemName: "")
-                        Text("Download")
-                    }
-                ServerConfig(serverViewModel: serverViewModel)
-                    .tabItem {
-                        Image(systemName: "")
-                        Text("Servidor de Músicas")
-                    }
-            }
-            
-            HStack {
-                Spacer()
-                Button("Salvar Configurações") {
-                    dismiss()
+        TabView {
+            LibraryView(musicsViewModel: musicsViewModel, libraryViewModel: libraryViewModel)
+                .tabItem {
+                    Label("Biblioteca", systemImage: "folder")
                 }
-                .padding()
-                
-                Button("Cancelar", role: .cancel) {
-                    dismiss()
+            TagEditorConfig(tagEditorViewModel: tagEditorViewModel)
+                .tabItem {
+                    Label("Edição de Tags", systemImage: "tag")
                 }
-                .padding()
-                Spacer()
-            }
+            FileNameConfig(tagEditorViewModel: tagEditorViewModel)
+                .tabItem {
+                    Label("Nome do Arquivo", systemImage: "character.cursor.ibeam")
+                }
+            DownloadConfig(downloadViewModel: downloadViewModel)
+                .tabItem {
+                    Label("Download", systemImage: "arrow.down.circle")
+                }
+            ServerConfig(serverViewModel: serverViewModel)
+                .tabItem {
+                    Label("Servidor de Música", systemImage: "server.rack")
+                }
         }
-        .padding(28)
-        .frame(width: 600, height: 700)
+        .padding(24)
+        .frame(minWidth: 680, minHeight: 650)
     }
-    
 }
 
 struct TagEditorConfig: View {

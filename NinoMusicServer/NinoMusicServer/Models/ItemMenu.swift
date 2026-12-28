@@ -9,18 +9,16 @@ import Foundation
 
 enum ItemMenu: Identifiable, CaseIterable, Hashable {
         
-    case libray
     case musics
     case artists
     case albuns
     case tags
     case server
     case download
+    case configurations
     
     var id: String {
         switch self {
-        case .libray:
-            "libray"
         case .musics:
             "musics"
         case .artists:
@@ -33,32 +31,32 @@ enum ItemMenu: Identifiable, CaseIterable, Hashable {
             "server"
         case .download:
             "download"
+        case .configurations:
+            "configurations"
         }
     }
     
     var displayName: String {
         switch self {
-        case .libray:
-            "Biblioteca"
         case .musics:
             "Músicas"
         case .artists:
             "Artistas"
         case .albuns:
-            "Albuns"
+            "Álbuns"
         case .tags:
             "Editor de Tags"
         case .server:
             "Servidor de Músicas"
         case .download:
             "Download de Músicas"
+        case .configurations:
+            "Configurações"
         }
     }
     
     var iconName: String {
         switch self {
-        case .libray:
-            "folder"
         case .musics:
             "music.note.list"
         case .artists:
@@ -71,10 +69,12 @@ enum ItemMenu: Identifiable, CaseIterable, Hashable {
             "server.rack"
         case .download:
             "square.and.arrow.down"
+        case .configurations:
+            "gearshape"
         }
     }
     
     static var menu: [ItemMenu] {
-        [.libray, .musics, .artists, .albuns, .tags, .download, .server ]
+        [.musics, .artists, .albuns, .tags, .download, .server, .configurations]
     }
 }

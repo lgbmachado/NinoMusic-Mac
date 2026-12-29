@@ -39,7 +39,7 @@ struct ContentView: View {
     @ObservedObject var serverViewModel: ServerViewModel
     @ObservedObject var downloadViewModel: DownloadViewModel
     
-    @State private var selection: ItemMenu = .musics
+    @State private var selection: ItemMenu = .home
     @State private var showLoadingSheet = false
     @State private var didRunInitialLoad = false
     
@@ -48,6 +48,11 @@ struct ContentView: View {
             SidebarView(selection: $selection)
         } detail: {
             switch selection {
+            case .home:
+                HomeView(musicPlayerViewModel: musicPlayerViewModel,
+                         musicsViewModel: musicsViewModel,
+                         selection: $selection)
+                    .navigationTitle("Início")
             case .musics:
                 MusicsView(musicPlayerViewModel: musicPlayerViewModel,
                            musicsViewModel: musicsViewModel,

@@ -245,10 +245,14 @@ class ServerViewModel: ObservableObject {
                                       descr: "Arquivo de música não encontrado!"), at: 0)
                 return response(statusCode: 404)
             }
+            guard let fileResponse = GCDWebServerFileResponse(file: path, byteRange: request.byteRange) else {
+                return response(statusCode: 404)
+            }
+            recordRemotePlayback(musicId: musicId)
             logs.insert(ServerLog(dateTime: Date.now,
                                   type: .info,
                                   descr: "Enviada música do arquivo \"\(URL(fileURLWithPath: path).lastPathComponent)\"!"), at: 0)
-            return GCDWebServerFileResponse(file: path, byteRange: request.byteRange) ?? response(statusCode: 404)
+            return fileResponse
         } else {
             self.logs.insert(ServerLog(dateTime: Date.now,
                                        type: .error,
@@ -257,6 +261,34 @@ class ServerViewModel: ObservableObject {
         }
     }
     
+    private func recordRemotePlayback(musicId: Int) {
+        guard let database else { return }
+        let now = Int(Date().timeIntervalSince1970)
+        let update = """
+            UPDATE \(DbConstants.TableMusic.tableName)
+            SET \(DbConstants.TableMusic.colLastExecution) = \(now),
+                \(DbConstants.TableMusic.colCountExecution) = \(DbConstants.TableMusic.colCountExecution) + 1
+            WHERE \(DbConstants.TableMusic.colMusicId) = \(musicId)
+            """
+        guard sqlite3_exec(database, update, nil, nil, nil) == SQLITE_OK else { return }
+
+        let query = """
+            SELECT \(DbConstants.TableMusic.colCountExecution)
+            FROM \(DbConstants.TableMusic.tableName)
+            WHERE \(DbConstants.TableMusic.colMusicId) = \(musicId)
+            """
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW else { return }
+        let count = Int(sqlite3_column_int(statement, 0))
+        let lastExecution = Date(timeIntervalSince1970: TimeInterval(now))
+        NotificationCenter.default.post(name: Notification.Name("musicExecuted"), object: nil,
+                                        userInfo: ["idServer": musicId,
+                                                   "lastExecution": lastExecution,
+                                                   "countExecution": count])
+    }
+
     private func listMusic() -> GCDWebServerDataResponse {
         let musics = fetchMusicsRemote()
         let data = (try? JSONEncoder().encode(musics)) ?? Data("[]".utf8)

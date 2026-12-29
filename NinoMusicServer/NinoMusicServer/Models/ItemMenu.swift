@@ -9,6 +9,7 @@ import Foundation
 
 enum ItemMenu: Identifiable, CaseIterable, Hashable {
         
+    case home
     case musics
     case artists
     case albuns
@@ -19,6 +20,8 @@ enum ItemMenu: Identifiable, CaseIterable, Hashable {
     
     var id: String {
         switch self {
+        case .home:
+            "home"
         case .musics:
             "musics"
         case .artists:
@@ -38,6 +41,8 @@ enum ItemMenu: Identifiable, CaseIterable, Hashable {
     
     var displayName: String {
         switch self {
+        case .home:
+            "Início"
         case .musics:
             "Músicas"
         case .artists:
@@ -57,6 +62,8 @@ enum ItemMenu: Identifiable, CaseIterable, Hashable {
     
     var iconName: String {
         switch self {
+        case .home:
+            "house"
         case .musics:
             "music.note.list"
         case .artists:
@@ -75,6 +82,6 @@ enum ItemMenu: Identifiable, CaseIterable, Hashable {
     }
     
     static var menu: [ItemMenu] {
-        [.musics, .artists, .albuns, .tags, .download, .server, .configurations]
+        [.home, .musics, .artists, .albuns, .tags, .download, .server, .configurations]
     }
 }
